@@ -116,14 +116,12 @@
 (function () {
 	var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 	/* в сетках — по очереди, остальное — целиком */
-	var groups = '.srv-list,.pillars,.mosaic,.steps,.faq';
+	var groups = '.srv-list,.mosaic,.steps,.faq';
 	document.querySelectorAll(groups).forEach(function (g) {
 		Array.prototype.forEach.call(g.children, function (c, i) { c.setAttribute('data-reveal', ''); c.style.setProperty('--d', (Math.min(i, 5) * 80) + 'ms'); });
 	});
-	document.querySelectorAll('main .sec-head, main .split-head > *, main .srv-main, main .faq-head, main .contact-grid > *, main .process h3').forEach(function (el, i) {
-		if (el.hasAttribute('data-reveal')) return;
-		el.setAttribute('data-reveal', '');
-		if (el.previousElementSibling && el.parentElement.matches('.split-head,.contact-grid')) el.style.setProperty('--d', '120ms');
+	document.querySelectorAll('main .col:not(.stage-copy) > h2, main .lab-text, main .process h3, main .faq-note, main .contact .muted, main .big-phone, main .cbtns, main .contact-meta, main .form-col').forEach(function (el) {
+		if (!el.hasAttribute('data-reveal')) el.setAttribute('data-reveal', '');
 	});
 	var els = document.querySelectorAll('[data-reveal]');
 	if (!reduce && 'IntersectionObserver' in window && els.length) {

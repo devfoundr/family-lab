@@ -21,11 +21,11 @@
 	/* мягкий студийный свет без контурной подсветки краёв */
 	var FS = 'precision highp float;varying vec3 vn;varying vec3 vp;uniform vec3 col;uniform float spec;uniform float wrap;' +
 		'void main(){vec3 V=normalize(-vp);float ln=length(vn);vec3 N=ln>1e-5?vn/ln:V;if(!gl_FrontFacing)N=-N;float nv=dot(N,V);if(nv<0.)N=normalize(N-2.*nv*V);' +
-		'vec3 L1=normalize(vec3(.45,.85,.55));vec3 L2=normalize(vec3(-.8,.15,.35));' +
-		'float d1=max((dot(N,L1)+wrap)/(1.+wrap),0.);float d2=max((dot(N,L2)+wrap)/(1.+wrap),0.)*.35;' +
-		'float s=pow(max(dot(N,normalize(L1+V)),0.),70.)*spec+pow(max(dot(N,normalize(L2+V)),0.),24.)*spec*.3;' +
-		'float hemi=.5+.5*N.y;vec3 amb=mix(vec3(.10,.11,.12),vec3(.30,.30,.30),hemi);' +
-		'vec3 c=col*(amb*1.25+d1*vec3(1.,.97,.93)*.9+d2*vec3(.8,.84,.9)*1.2)+s*vec3(1.)*.85;' +
+		'vec3 L1=normalize(vec3(.35,.8,.6));vec3 L2=normalize(vec3(-.45,.2,.85));nv=max(dot(N,V),0.);' +
+		'float d1=max((dot(N,L1)+wrap)/(1.+wrap),0.);float d2=max((dot(N,L2)+wrap)/(1.+wrap),0.);' +
+		'float s=pow(max(dot(N,normalize(L1+V)),0.),60.)*spec*smoothstep(.2,.65,nv);' +
+		'float hemi=.5+.5*N.y;vec3 amb=mix(vec3(.13,.13,.14),vec3(.32,.31,.30),hemi);' +
+		'vec3 c=col*(amb*1.2+d1*vec3(1.,.97,.93)*.85+d2*vec3(.9,.92,.95)*.35)+s*vec3(1.);' +
 		'gl_FragColor=vec4(c,1.);}';
 	function sh(t, s) { var o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; }
 	var prog = gl.createProgram();
@@ -35,8 +35,8 @@
 	var aP = gl.getAttribLocation(prog, 'p'), aN = gl.getAttribLocation(prog, 'n');
 	var U = {}; ['mvp', 'mv', 'off', 'col', 'spec', 'wrap'].forEach(function (k) { U[k] = gl.getUniformLocation(prog, k); });
 	var looks = {
-		base: { col: [0.70, 0.30, 0.33], spec: 0.45, wrap: 0.3 },
-		teeth: { col: [0.90, 0.87, 0.80], spec: 0.5, wrap: 0.45 }
+		base: { col: [0.70, 0.30, 0.33], spec: 0.12, wrap: 0.3 },
+		teeth: { col: [0.90, 0.87, 0.80], spec: 0.3, wrap: 0.45 }
 	};
 	var parts = [], ready = false, center = [0, 0, 0], radius = 1;
 
@@ -85,7 +85,7 @@
 	function tr(x, y, z) { return new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1]); }
 
 	/* позы по разделам */
-	var anchors = [];
+	var anchors = [], seg = 0;
 	function readAnchors() {
 		var m = mobileMQ.matches, vh = window.innerHeight;
 		anchors = [];
@@ -103,20 +103,22 @@
 	function smooth(t) { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); }
 	function targetPose(sy) {
 		if (!anchors.length) return [0.4, 0, 1, 0, 30, 0, 1];
-		if (sy <= anchors[0].at) return anchors[0].pose.slice();
+		if (sy <= anchors[0].at) { seg = 0; return anchors[0].pose.slice(); }
 		for (var i = 0; i < anchors.length - 1; i++) {
 			var a = anchors[i], b = anchors[i + 1];
 			if (sy < b.at) {
 				/* в начале и в конце участка модель «держит» позу, посередине — перелетает */
 				var t = smooth(((sy - a.at) / (b.at - a.at) - 0.18) / 0.64);
+				seg = t < 0.5 ? i : i + 1;
 				return a.pose.map(function (v, k) { return v + (b.pose[k] - v) * t; });
 			}
 		}
+		seg = anchors.length - 1;
 		return anchors[anchors.length - 1].pose.slice();
 	}
 
 	/* мышь, перетаскивание на первом экране */
-	var mx = 0, my = 0, smx = 0, smy = 0, dragYaw = 0, dragPitch = 0, dragging = false, lx = 0, ly = 0, lt = 0, vYaw = 0;
+	var mx = 0, my = 0, smx = 0, smy = 0, dragYaw = 0, dragPitch = 0, dragging = false, lx = 0, ly = 0, lt = 0, vYaw = 0, dragSeg = -1;
 	window.addEventListener('pointermove', function (e) {
 		if (e.pointerType === 'mouse') { mx = e.clientX / window.innerWidth * 2 - 1; my = e.clientY / window.innerHeight * 2 - 1; }
 		if (dragging) {
@@ -128,7 +130,7 @@
 	document.addEventListener('mouseleave', function () { mx = my = 0; });
 	var grabs = document.querySelectorAll('.m3d-grab');
 	if (grabs.length) {
-		grabs.forEach(function (g) { g.addEventListener('pointerdown', function (e) { dragging = true; vYaw = 0; lx = e.clientX; ly = e.clientY; lt = performance.now(); root.classList.add('m3d-grabbing'); }); });
+		grabs.forEach(function (g) { g.addEventListener('pointerdown', function (e) { dragging = true; vYaw = 0; dragSeg = seg; lx = e.clientX; ly = e.clientY; lt = performance.now(); root.classList.add('m3d-grabbing'); }); });
 		window.addEventListener('pointerup', function () { if (performance.now() - lt > 90) vYaw = 0; dragging = false; root.classList.remove('m3d-grabbing'); });
 		window.addEventListener('pointercancel', function () { dragging = false; root.classList.remove('m3d-grabbing'); });
 	}
@@ -152,8 +154,11 @@
 		}
 		/* после отпускания модель докручивается по инерции и остаётся в новом положении */
 		if (!dragging && vYaw) { dragYaw += vYaw * dt; vYaw *= Math.exp(-dt * 3.5); if (Math.abs(vYaw) < 1) vYaw = 0; }
-		/* когда модель полностью скрыта (между сценами), поворот пользователя сбрасывается незаметно */
-		if (!dragging && cur && cur[6] < 0.02) { dragYaw = dragPitch = vYaw = 0; }
+		/* поворот, заданный рукой, держится, пока человек в этом разделе; при переходе к другому разделу плавно уходит */
+		if (!dragging && seg !== dragSeg && (dragYaw || dragPitch)) {
+			var fz = Math.exp(-dt * 2.2); dragYaw *= fz; dragPitch *= fz; vYaw = 0;
+			if (Math.abs(dragYaw) < 0.2 && Math.abs(dragPitch) < 0.2) dragYaw = dragPitch = 0;
+		}
 		var km = 1 - Math.exp(-dt * 3); smx += (mx - smx) * km; smy += (my - smy) * km;
 		if (!reduce) { tp[0] += smx * 0.025; tp[1] -= smy * 0.02; tp[3] += smx * 10; tp[4] += smy * 5; }
 		if (!cur) cur = tp.slice();
@@ -171,6 +176,7 @@
 			var mv = mul(tr(0, 0, -D), model);
 			var mvp = mul(persp(fov, asp, 5, 15), mv);
 			gl.uniformMatrix4fv(U.mvp, false, mvp); gl.uniformMatrix4fv(U.mv, false, mv); gl.uniform2f(U.off, cur[0], cur[1]);
+			lastMVP = mvp;
 			parts.forEach(function (pt, pi) {
 				if (pt.look === looks.base) { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(0.6, 1); } else gl.disable(gl.POLYGON_OFFSET_FILL);
 				gl.uniform3fv(U.col, pt.look.col); gl.uniform1f(U.spec, pt.look.spec); gl.uniform1f(U.wrap, pt.look.wrap);
@@ -179,7 +185,39 @@
 				gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, pt.ib); gl.drawElements(gl.TRIANGLES, pt.n, gl.UNSIGNED_INT, 0);
 			});
 		}
+		updatePins(cur[6]);
 		requestAnimationFrame(frame);
+	}
+
+	/* метки на зубах: точка в координатах модели → место на экране */
+	var lastMVP = null;
+	function project(p) {
+		var m = lastMVP; if (!m) return null;
+		var cx = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], cy = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], cw = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
+		var nx = cx / cw + cur[0], ny = cy / cw + cur[1];
+		return [(nx + 1) / 2 * canvas.clientWidth, (1 - ny) / 2 * canvas.clientHeight];
+	}
+	var pinStage = document.querySelector('[data-pins]'), pinSec = pinStage && pinStage.closest('section');
+	var pinItems = pinStage ? [].slice.call(pinStage.querySelectorAll('[data-pin]')) : [];
+	var pinDot = pinStage && pinStage.querySelector('.pin'), pinPath = pinStage && pinStage.querySelector('.pin-line path');
+	var pinStep = -1;
+	function updatePins(op) {
+		if (!pinStage || !pinItems.length || !pinDot) return;
+		var vh = window.innerHeight, sr = pinSec.getBoundingClientRect(), n = pinItems.length;
+		var prog = -sr.top / vh, step = Math.max(0, Math.min(n - 1, Math.round(prog)));
+		if (step !== pinStep) { pinStep = step; pinItems.forEach(function (it, i) { it.classList.toggle('is-active', i === step); }); }
+		/* метка видна, только когда модель стоит в позе шага, а не перелетает */
+		var d = Math.abs(prog - step), vis = (1 - smooth((d - 0.06) / 0.12)) * Math.max(0, Math.min(1, op));
+		var pt = project(pinItems[step].getAttribute('data-pin').split(',').map(Number));
+		if (!pt || vis < 0.01) { pinDot.style.opacity = 0; if (pinPath) pinPath.style.opacity = 0; return; }
+		var st = pinStage.getBoundingClientRect(), x = pt[0] - st.left, y = pt[1] - st.top;
+		pinDot.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)';
+		pinDot.style.opacity = vis.toFixed(3);
+		if (pinPath && !mobileMQ.matches) {
+			var ir = pinItems[step].getBoundingClientRect(), ix = ir.left - st.left - 18, iy = ir.top - st.top + ir.height / 2, ex = ix - 64;
+			pinPath.setAttribute('d', ex > x + 10 ? 'M' + x.toFixed(1) + ' ' + y.toFixed(1) + 'L' + ex.toFixed(1) + ' ' + iy.toFixed(1) + 'L' + ix.toFixed(1) + ' ' + iy.toFixed(1) : 'M' + x.toFixed(1) + ' ' + y.toFixed(1) + 'L' + ix.toFixed(1) + ' ' + iy.toFixed(1));
+			pinPath.style.opacity = vis.toFixed(3);
+		}
 	}
 	function start() { if (!running && ready && !document.hidden) { running = true; last = performance.now(); requestAnimationFrame(frame); } }
 	function stop() { running = false; }
@@ -198,5 +236,5 @@
 	fetch(wrap.getAttribute('data-src')).then(function (r) { if (!r.ok) throw 0; return r.arrayBuffer(); }).then(gunzip).then(function (b) {
 		parse(b); readAnchors(); ready = true; root.classList.add('m3d-ready'); start();
 	}).catch(fail);
-	window.__model3d = { ready: function () { return ready; }, pose: function () { return cur; } };
+	window.__model3d = { ready: function () { return ready; }, pose: function () { return cur; }, project: project };
 })();
