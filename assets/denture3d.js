@@ -1,5 +1,5 @@
-/* 3D-модель протеза на всём сайте (как ножницы на goodwork):
-   неподвижный холст под контентом, модель перелетает между разделами при прокрутке.
+/* 3D-модель протеза: неподвижный холст под контентом.
+   Модель стоит на первом экране, прячется за светлыми разделами и возвращается в сцену «Подход», где поворачивается при прокрутке.
    Позы задаются у разделов: data-m3d="x,y,масштаб,поворот,наклон,крен,прозрачность" (компьютер)
    и data-m3d-m="…" (телефон). x,y — смещение от центра экрана (-1…1), углы в градусах.
    Свой лёгкий просмотрщик на WebGL, без сторонних библиотек. */
@@ -11,6 +11,8 @@
 	var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 	var mobileMQ = window.matchMedia('(max-width: 900px)');
 	function fail() { root.classList.add('no-3d'); }
+	/* при «уменьшить движение» модель только на первом экране, в 3D-сцене — статичная картинка */
+	if (reduce) root.classList.add('m3d-static');
 	var gl = canvas.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: 'high-performance' });
 	if (!gl || !gl.getExtension('OES_element_index_uint') || typeof DecompressionStream === 'undefined') { fail(); return; }
 
@@ -120,9 +122,9 @@
 		if (dragging) { dragYaw += (e.clientX - lx) * 0.45; dragPitch += (e.clientY - ly) * 0.25; dragPitch = Math.max(-40, Math.min(40, dragPitch)); lx = e.clientX; ly = e.clientY; }
 	}, { passive: true });
 	document.addEventListener('mouseleave', function () { mx = my = 0; });
-	var grab = document.querySelector('.m3d-grab');
-	if (grab) {
-		grab.addEventListener('pointerdown', function (e) { dragging = true; lx = e.clientX; ly = e.clientY; root.classList.add('m3d-grabbing'); });
+	var grabs = document.querySelectorAll('.m3d-grab');
+	if (grabs.length) {
+		grabs.forEach(function (g) { g.addEventListener('pointerdown', function (e) { dragging = true; lx = e.clientX; ly = e.clientY; root.classList.add('m3d-grabbing'); }); });
 		window.addEventListener('pointerup', function () { dragging = false; root.classList.remove('m3d-grabbing'); });
 		window.addEventListener('pointercancel', function () { dragging = false; root.classList.remove('m3d-grabbing'); });
 	}

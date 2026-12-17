@@ -23,7 +23,7 @@
 				if (map[e.target.id]) map[e.target.id].setAttribute('aria-current', 'true');
 			});
 		}, { rootMargin: '-45% 0px -50% 0px' });
-		Object.keys(map).forEach(function (id) { var s = document.getElementById(id); if (s) io.observe(s); });
+		Object.keys(map).concat('top').forEach(function (id) { var s = document.getElementById(id); if (s) io.observe(s); });
 	}
 
 	var bar = $('.mbar');
@@ -42,7 +42,7 @@
 	$$('[data-topic]').forEach(function (a) {
 		a.addEventListener('click', function () {
 			if (!f) return;
-			f.elements.topic.value = a.dataset.topic;
+			if (f.elements.topic) f.elements.topic.value = a.dataset.topic;
 			var m = f.elements.message;
 			/* если человек уже сам что-то написал — не трогаем; иначе подставляем (или меняем) пометку об услуге */
 			if (m.value && m.value !== autoMsg) return;
@@ -112,61 +112,25 @@
 			.catch(function () { btn.disabled = false; box.textContent = 'Нет связи с сервером. Позвоните нам, пожалуйста.'; box.hidden = false; });
 	});
 })();
-/* Появление блоков, параллакс фона в блоке заявки, видео на первом экране */
+/* Появление блоков при прокрутке */
 (function () {
 	var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-	/* все блоки страницы (кроме первого экрана) появляются при прокрутке: заголовки и колонки целиком, карточки в сетках — по очереди */
-	var groups = '.srv-grid,.facts,.duo,.steps,.steps3,.lab-grid,.terms,.points,.faq,.reviews,.gallery';
+	/* в сетках — по очереди, остальное — целиком */
+	var groups = '.srv-list,.pillars,.mosaic,.steps,.faq';
 	document.querySelectorAll(groups).forEach(function (g) {
-		if (g.closest('.hero')) return;
-		Array.prototype.forEach.call(g.children, function (c, i) { if (!c.hasAttribute('data-reveal')) { c.setAttribute('data-reveal', ''); c.style.setProperty('--d', (Math.min(i, 5) * 90) + 'ms'); } });
+		Array.prototype.forEach.call(g.children, function (c, i) { c.setAttribute('data-reveal', ''); c.style.setProperty('--d', (Math.min(i, 5) * 80) + 'ms'); });
 	});
-	document.querySelectorAll('main .sec-head, main .split > *, main .two > *, main .about-copy, main .about-photo, main .case, main .mt').forEach(function (el) {
-		if (el.closest('.hero') || el.matches(groups) || el.hasAttribute('data-reveal')) return;
+	document.querySelectorAll('main .sec-head, main .split-head > *, main .srv-main, main .faq-head, main .contact-grid > *, main .process h3').forEach(function (el, i) {
+		if (el.hasAttribute('data-reveal')) return;
 		el.setAttribute('data-reveal', '');
-		if (el.previousElementSibling && el.parentElement.matches('.split,.two,.about-in')) el.style.setProperty('--d', '120ms');
+		if (el.previousElementSibling && el.parentElement.matches('.split-head,.contact-grid')) el.style.setProperty('--d', '120ms');
 	});
 	var els = document.querySelectorAll('[data-reveal]');
 	if (!reduce && 'IntersectionObserver' in window && els.length) {
 		document.documentElement.classList.add('js-reveal');
 		var io = new IntersectionObserver(function (en) {
 			en.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('is-in'); io.unobserve(e.target); } });
-		}, { rootMargin: '0px 0px -10% 0px' });
+		}, { rootMargin: '0px 0px -6% 0px' });
 		els.forEach(function (el) { io.observe(el); });
 	}
-	var bands = document.querySelectorAll('[data-parallax] .cta-media img');
-	if (!reduce && bands.length) {
-		var tick = false;
-		var upd = function () {
-			tick = false;
-			var vh = window.innerHeight;
-			bands.forEach(function (img) {
-				var r = img.closest('[data-parallax]').getBoundingClientRect();
-				if (r.bottom < 0 || r.top > vh) return;
-				var p = Math.min(1, Math.max(0, (vh - r.top) / (vh + r.height)));
-				img.style.setProperty('--py', ((0.5 - p) * 28).toFixed(2) + '%');
-				img.style.setProperty('--ps', (1.22 - p * 0.14).toFixed(3));
-			});
-		};
-		window.addEventListener('scroll', function () { if (!tick) { tick = true; requestAnimationFrame(upd); } }, { passive: true });
-		window.addEventListener('resize', upd); upd();
-	}
-	var v = document.querySelector('[data-hero-video]');
-	if (v) {
-		var saveData = navigator.connection && navigator.connection.saveData;
-		var off = function () { v.classList.add('is-off'); try { v.pause(); } catch (e) {} };
-		if (reduce || saveData) off();
-		v.addEventListener('error', off, true);
-		var src = v.querySelector('source'); if (src) src.addEventListener('error', off);
-	}
-})();
-
-/* Фоновые светящиеся линии чуть смещаются при прокрутке */
-(function () {
-	var fx = document.querySelector('.fx-bg svg');
-	if (!fx || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-	var tick = false;
-	function upd() { tick = false; fx.style.setProperty('--fx', (-window.scrollY * 0.035).toFixed(1) + 'px'); }
-	window.addEventListener('scroll', function () { if (!tick) { tick = true; requestAnimationFrame(upd); } }, { passive: true });
-	upd();
 })();
