@@ -18,14 +18,14 @@
 
 	var VS = 'attribute vec3 p;attribute vec3 n;uniform mat4 mvp;uniform mat4 mv;uniform vec2 off;varying vec3 vn;varying vec3 vp;' +
 		'void main(){vec4 q=mv*vec4(p,1.);vp=q.xyz;vn=normalize(mat3(mv)*n);vec4 c=mvp*vec4(p,1.);c.xy+=off*c.w;gl_Position=c;}';
-	var FS = 'precision highp float;varying vec3 vn;varying vec3 vp;uniform vec3 col;uniform float spec;uniform float wrap;uniform vec3 rimc;' +
-		'void main(){vec3 N=normalize(vn);if(!gl_FrontFacing)N=-N;vec3 V=normalize(-vp);' +
+	/* мягкий студийный свет без контурной подсветки краёв */
+	var FS = 'precision highp float;varying vec3 vn;varying vec3 vp;uniform vec3 col;uniform float spec;uniform float wrap;' +
+		'void main(){vec3 V=normalize(-vp);float ln=length(vn);vec3 N=ln>1e-5?vn/ln:V;if(!gl_FrontFacing)N=-N;float nv=dot(N,V);if(nv<0.)N=normalize(N-2.*nv*V);' +
 		'vec3 L1=normalize(vec3(.45,.85,.55));vec3 L2=normalize(vec3(-.8,.15,.35));' +
 		'float d1=max((dot(N,L1)+wrap)/(1.+wrap),0.);float d2=max((dot(N,L2)+wrap)/(1.+wrap),0.)*.35;' +
-		'float fr=pow(1.-max(dot(N,V),0.),2.6);' +
 		'float s=pow(max(dot(N,normalize(L1+V)),0.),70.)*spec+pow(max(dot(N,normalize(L2+V)),0.),24.)*spec*.3;' +
 		'float hemi=.5+.5*N.y;vec3 amb=mix(vec3(.10,.11,.12),vec3(.30,.30,.30),hemi);' +
-		'vec3 c=col*(amb+d1*vec3(1.,.97,.93)*.95+d2*vec3(.75,.82,.95))+fr*rimc+s*vec3(1.);' +
+		'vec3 c=col*(amb*1.25+d1*vec3(1.,.97,.93)*.9+d2*vec3(.8,.84,.9)*1.2)+s*vec3(1.)*.85;' +
 		'gl_FragColor=vec4(c,1.);}';
 	function sh(t, s) { var o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; }
 	var prog = gl.createProgram();
@@ -33,10 +33,10 @@
 	if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { fail(); return; }
 	gl.useProgram(prog);
 	var aP = gl.getAttribLocation(prog, 'p'), aN = gl.getAttribLocation(prog, 'n');
-	var U = {}; ['mvp', 'mv', 'off', 'col', 'spec', 'wrap', 'rimc'].forEach(function (k) { U[k] = gl.getUniformLocation(prog, k); });
+	var U = {}; ['mvp', 'mv', 'off', 'col', 'spec', 'wrap'].forEach(function (k) { U[k] = gl.getUniformLocation(prog, k); });
 	var looks = {
-		base: { col: [0.70, 0.30, 0.33], spec: 0.45, wrap: 0.3, rim: [0.95, 0.62, 0.45] },
-		teeth: { col: [0.90, 0.87, 0.80], spec: 0.5, wrap: 0.45, rim: [0.85, 0.70, 0.52] }
+		base: { col: [0.70, 0.30, 0.33], spec: 0.45, wrap: 0.3 },
+		teeth: { col: [0.90, 0.87, 0.80], spec: 0.5, wrap: 0.45 }
 	};
 	var parts = [], ready = false, center = [0, 0, 0], radius = 1;
 
@@ -65,7 +65,7 @@
 				var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
 				nor[a] += nx; nor[a + 1] += ny; nor[a + 2] += nz; nor[b] += nx; nor[b + 1] += ny; nor[b + 2] += nz; nor[c] += nx; nor[c + 1] += ny; nor[c + 2] += nz;
 			}
-			for (i = 0; i < nv; i++) { var l = Math.hypot(nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]) || 1; nor[i * 3] /= l; nor[i * 3 + 1] /= l; nor[i * 3 + 2] /= l; }
+			for (i = 0; i < nv; i++) { var l = Math.hypot(nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]); if (l < 1e-12) { nor[i * 3 + 1] = 1; continue; } nor[i * 3] /= l; nor[i * 3 + 1] /= l; nor[i * 3 + 2] /= l; }
 			var pb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
 			var nb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, nb); gl.bufferData(gl.ARRAY_BUFFER, nor, gl.STATIC_DRAW);
 			var ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
@@ -116,16 +116,20 @@
 	}
 
 	/* мышь, перетаскивание на первом экране */
-	var mx = 0, my = 0, smx = 0, smy = 0, dragYaw = 0, dragPitch = 0, dragging = false, lx = 0, ly = 0;
+	var mx = 0, my = 0, smx = 0, smy = 0, dragYaw = 0, dragPitch = 0, dragging = false, lx = 0, ly = 0, lt = 0, vYaw = 0;
 	window.addEventListener('pointermove', function (e) {
 		if (e.pointerType === 'mouse') { mx = e.clientX / window.innerWidth * 2 - 1; my = e.clientY / window.innerHeight * 2 - 1; }
-		if (dragging) { dragYaw += (e.clientX - lx) * 0.45; dragPitch += (e.clientY - ly) * 0.25; dragPitch = Math.max(-40, Math.min(40, dragPitch)); lx = e.clientX; ly = e.clientY; }
+		if (dragging) {
+			var dx = (e.clientX - lx) * 0.45, now = performance.now(), dtm = Math.max(8, now - lt);
+			dragYaw += dx; dragPitch = Math.max(-40, Math.min(40, dragPitch + (e.clientY - ly) * 0.25));
+			vYaw = vYaw * 0.5 + (dx / dtm * 1000) * 0.5; lx = e.clientX; ly = e.clientY; lt = now;
+		}
 	}, { passive: true });
 	document.addEventListener('mouseleave', function () { mx = my = 0; });
 	var grabs = document.querySelectorAll('.m3d-grab');
 	if (grabs.length) {
-		grabs.forEach(function (g) { g.addEventListener('pointerdown', function (e) { dragging = true; lx = e.clientX; ly = e.clientY; root.classList.add('m3d-grabbing'); }); });
-		window.addEventListener('pointerup', function () { dragging = false; root.classList.remove('m3d-grabbing'); });
+		grabs.forEach(function (g) { g.addEventListener('pointerdown', function (e) { dragging = true; vYaw = 0; lx = e.clientX; ly = e.clientY; lt = performance.now(); root.classList.add('m3d-grabbing'); }); });
+		window.addEventListener('pointerup', function () { if (performance.now() - lt > 90) vYaw = 0; dragging = false; root.classList.remove('m3d-grabbing'); });
 		window.addEventListener('pointercancel', function () { dragging = false; root.classList.remove('m3d-grabbing'); });
 	}
 
@@ -146,7 +150,10 @@
 			tp[4] += Math.sin(clock * 0.33) * 2.5 + dragPitch;
 			tp[5] += Math.sin(clock * 0.27) * 1.5;
 		}
-		if (!dragging) { var f = Math.exp(-dt * 0.9); dragYaw *= f; dragPitch *= f; }
+		/* после отпускания модель докручивается по инерции и остаётся в новом положении */
+		if (!dragging && vYaw) { dragYaw += vYaw * dt; vYaw *= Math.exp(-dt * 3.5); if (Math.abs(vYaw) < 1) vYaw = 0; }
+		/* когда модель полностью скрыта (между сценами), поворот пользователя сбрасывается незаметно */
+		if (!dragging && cur && cur[6] < 0.02) { dragYaw = dragPitch = vYaw = 0; }
 		var km = 1 - Math.exp(-dt * 3); smx += (mx - smx) * km; smy += (my - smy) * km;
 		if (!reduce) { tp[0] += smx * 0.025; tp[1] -= smy * 0.02; tp[3] += smx * 10; tp[4] += smy * 5; }
 		if (!cur) cur = tp.slice();
@@ -162,10 +169,11 @@
 			var d2r = Math.PI / 180;
 			var model = mul(scl(kk), mul(rotZ(cur[5] * d2r), mul(rotX(cur[4] * d2r), mul(rotY(cur[3] * d2r), tr(-center[0], -center[1], -center[2])))));
 			var mv = mul(tr(0, 0, -D), model);
-			var mvp = mul(persp(fov, asp, 1, 40), mv);
+			var mvp = mul(persp(fov, asp, 5, 15), mv);
 			gl.uniformMatrix4fv(U.mvp, false, mvp); gl.uniformMatrix4fv(U.mv, false, mv); gl.uniform2f(U.off, cur[0], cur[1]);
-			parts.forEach(function (pt) {
-				gl.uniform3fv(U.col, pt.look.col); gl.uniform1f(U.spec, pt.look.spec); gl.uniform1f(U.wrap, pt.look.wrap); gl.uniform3fv(U.rimc, pt.look.rim);
+			parts.forEach(function (pt, pi) {
+				if (pt.look === looks.base) { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(0.6, 1); } else gl.disable(gl.POLYGON_OFFSET_FILL);
+				gl.uniform3fv(U.col, pt.look.col); gl.uniform1f(U.spec, pt.look.spec); gl.uniform1f(U.wrap, pt.look.wrap);
 				gl.bindBuffer(gl.ARRAY_BUFFER, pt.pb); gl.enableVertexAttribArray(aP); gl.vertexAttribPointer(aP, 3, gl.FLOAT, false, 0, 0);
 				gl.bindBuffer(gl.ARRAY_BUFFER, pt.nb); gl.enableVertexAttribArray(aN); gl.vertexAttribPointer(aN, 3, gl.FLOAT, false, 0, 0);
 				gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, pt.ib); gl.drawElements(gl.TRIANGLES, pt.n, gl.UNSIGNED_INT, 0);
